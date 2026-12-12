@@ -76,6 +76,7 @@ function EditRaceContent({ id }: { id: string }) {
 
     return (
         <RaceForm
+            key={`${id}:${user?.id ?? ''}`}
             title='Edit Race'
             submitLabel='Save'
             submitPendingLabel='Saving...'

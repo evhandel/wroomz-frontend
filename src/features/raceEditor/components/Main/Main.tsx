@@ -13,12 +13,16 @@ import { useShallow } from 'zustand/react/shallow';
 import type { RaceResponse } from '@evhandel/wroomz-types';
 import { EditorSnapshot } from '../../types';
 import { RaceEditorProvider } from '../../store/RaceEditorStoreProvider';
-import { useRaceEditorStore } from '../../store/RaceEditorStoreProvider';
+import { useLivePublication, useRaceEditorStore } from '../../store/RaceEditorStoreProvider';
 import { useSnackbar } from '../../../../context/SnackbarContext';
+import type { LiveDraft, LiveSource } from '../../../live/recovery';
 
 interface MainProps {
     initialRaceData?: RaceResponse;
     onCalculate?: (snapshot: EditorSnapshot) => void;
+    raceName?: string;
+    liveSource?: LiveSource;
+    liveDraft?: LiveDraft | null;
 }
 
 const MainContent = () => {
@@ -31,6 +35,7 @@ const MainContent = () => {
         }))
     );
     const { showMessage } = useSnackbar();
+    const { available } = useLivePublication();
 
     return (
         <Box sx={{ mt: 3 }}>
@@ -44,7 +49,7 @@ const MainContent = () => {
                 <ManualPenalties />
             </Grid>
 
-            {teams && Boolean(teams.length) && <StintsByPilots />}
+            {(available || Boolean(teams?.length)) && <StintsByPilots />}
 
             <Box sx={{ display: 'flex', justifyContent: 'center', mt: 3 }}>
                 <Button
@@ -69,9 +74,9 @@ const MainContent = () => {
     );
 };
 
-const Main = ({ initialRaceData, onCalculate }: MainProps) => {
+const Main = (props: MainProps) => {
     return (
-        <RaceEditorProvider initialRaceData={initialRaceData} onCalculate={onCalculate}>
+        <RaceEditorProvider {...props}>
             <MainContent />
         </RaceEditorProvider>
     );

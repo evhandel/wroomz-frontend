@@ -14,6 +14,15 @@ import { EditorSnapshot, StintOverrides, LiveChangeoverEvent } from '../types';
 import { getStintsAnalysis } from '../utils/getStintsAnalysis';
 import { regenerateAutoPenalties } from '../utils/regenerateAutoPenalties';
 import {
+    type CommittedStints,
+    isComplete,
+    removeUnlistedTeams,
+    sameCell,
+    seedFirstStints,
+    setCommittedCell,
+} from '../../live/projection';
+import type { LiveDraft } from '../../live/recovery';
+import {
     getInitialState,
     LS_KEY_SETTINGS,
     LS_KEY_TEAMS,
@@ -22,7 +31,7 @@ import {
     LS_KEY_PENALTIES,
     LS_KEY_DISQUALIFIED_TEAMS,
     LS_KEY_LIVE_MODE,
-    LS_KEY_LIVE_LOG,
+    LS_KEY_SCOPED_LIVE_LOG,
 } from '../context/raceEditorReducer';
 
 export interface RaceEditorState {
@@ -37,6 +46,8 @@ export interface RaceEditorState {
     results: ResultsData[] | undefined;
     liveMode: boolean;
     liveLog: LiveChangeoverEvent[];
+    liveCommitted: CommittedStints;
+    liveRaceName: string;
 }
 
 export interface RaceEditorActions {
@@ -69,6 +80,8 @@ export interface RaceEditorActions {
     setStintOverrideForTeam: (teamNumber: string, splitLaps: number[] | undefined) => void;
     toggleDisqualification: (teamNumber: string) => void;
     setLiveMode: (value: boolean) => void;
+    setLiveRaceName: (name: string) => void;
+    finishStintCell: (teamName: string, stintIndex: number, changed: boolean) => void;
     recordChangeover: (teamName: string, stintIndex: number) => void;
     clearLiveLog: () => void;
     calculate: (warn: (msg: string) => void) => void;
@@ -79,13 +92,30 @@ export type RaceEditorStoreState = RaceEditorState & RaceEditorActions;
 interface CreateStoreOptions {
     initialRaceData?: RaceResponse;
     onCalculate?: (snapshot: EditorSnapshot) => void;
+    liveDraft?: LiveDraft | null;
+    raceName?: string;
+    captureLiveTime?: () => string | null;
 }
 
-export const createRaceEditorStore = ({ initialRaceData, onCalculate }: CreateStoreOptions) => {
+export const createRaceEditorStore = ({
+    initialRaceData,
+    onCalculate,
+    liveDraft,
+    raceName = '',
+    captureLiveTime,
+}: CreateStoreOptions) => {
     const initial = getInitialState(initialRaceData);
 
     const store = createStore<RaceEditorStoreState>()((set, get) => ({
         ...initial,
+        ...(liveDraft && {
+            settingsData: { ...initial.settingsData, ...liveDraft.settings },
+            stintsByPilots: liveDraft.stints,
+            teams: liveDraft.teams,
+        }),
+        liveMode: initialRaceData ? liveDraft?.enabled ?? false : initial.liveMode,
+        liveCommitted: liveDraft?.committed ?? {},
+        liveRaceName: liveDraft?.raceName ?? raceName,
 
         setRaceData: (data) => set({ raceData: data }),
 
@@ -196,9 +226,10 @@ export const createRaceEditorStore = ({ initialRaceData, onCalculate }: CreateSt
             })),
 
         setTeams: (value) =>
-            set((state) => ({
-                teams: value instanceof Function ? value(state.teams) : value,
-            })),
+            set((state) => {
+                const teams = value instanceof Function ? value(state.teams) : value;
+                return { teams, liveCommitted: removeUnlistedTeams(state.liveCommitted, teams) };
+            }),
 
         setStintsByPilots: (value) =>
             set((state) => ({
@@ -208,9 +239,27 @@ export const createRaceEditorStore = ({ initialRaceData, onCalculate }: CreateSt
         updateStintCell: (teamName, stintIndex, patch) =>
             set((state) => {
                 const nextTeam = [...(state.stintsByPilots[teamName] ?? [])];
-                nextTeam[stintIndex] = { ...nextTeam[stintIndex], ...patch };
+                const previous = nextTeam[stintIndex];
+                const cell = { ...previous, ...patch };
+                nextTeam[stintIndex] = cell;
+                let liveCommitted = state.liveCommitted;
+                if (
+                    captureLiveTime &&
+                    state.liveMode &&
+                    stintIndex > 0 &&
+                    !liveCommitted[teamName]?.[stintIndex] &&
+                    !sameCell(previous, cell) &&
+                    isComplete(cell, state.settingsData.kartHasFixedNumber ?? true) &&
+                    state.teams.some((team) => team.name === teamName)
+                ) {
+                    // Hold the input time while the pilot and kart are still being edited.
+                    liveCommitted = setCommittedCell(liveCommitted, teamName, stintIndex, {
+                        capturedAt: captureLiveTime(),
+                    });
+                }
                 return {
                     stintsByPilots: { ...state.stintsByPilots, [teamName]: nextTeam },
+                    liveCommitted,
                 };
             }),
 
@@ -220,10 +269,51 @@ export const createRaceEditorStore = ({ initialRaceData, onCalculate }: CreateSt
                 nextTeam[stintIndex] = {};
                 return {
                     stintsByPilots: { ...state.stintsByPilots, [teamName]: nextTeam },
+                    liveCommitted: setCommittedCell(state.liveCommitted, teamName, stintIndex, undefined),
                 };
             }),
 
-        setLiveMode: (value) => set({ liveMode: value }),
+        setLiveMode: (value) =>
+            set((state) => ({
+                liveMode: value,
+                liveCommitted: value && !state.liveMode && captureLiveTime
+                    ? seedFirstStints(state.liveCommitted, state.teams, state.stintsByPilots)
+                    : state.liveCommitted,
+            })),
+
+        setLiveRaceName: (name) => set({ liveRaceName: name }),
+
+        finishStintCell: (teamName, stintIndex, changed) =>
+            set((state) => {
+                const previous = state.liveCommitted[teamName]?.[stintIndex];
+                const pending =
+                    stintIndex > 0 &&
+                    previous &&
+                    previous.pilot === undefined &&
+                    previous.kart === undefined;
+                if (
+                    !captureLiveTime ||
+                    (!state.liveMode && !previous) ||
+                    (!changed && !pending) ||
+                    (stintIndex > 0 && !previous) ||
+                    !state.teams.some((team) => team.name === teamName)
+                ) {
+                    return state;
+                }
+                const cell = state.stintsByPilots[teamName]?.[stintIndex];
+                if (
+                    !cell ||
+                    (pending && !isComplete(cell, state.settingsData.kartHasFixedNumber ?? true))
+                ) {
+                    return state;
+                }
+                return {
+                    liveCommitted: setCommittedCell(state.liveCommitted, teamName, stintIndex, {
+                        ...cell,
+                        capturedAt: stintIndex === 0 ? null : previous?.capturedAt ?? null,
+                    }),
+                };
+            }),
 
         recordChangeover: (teamName, stintIndex) =>
             set((state) => {
@@ -423,8 +513,14 @@ export const createRaceEditorStore = ({ initialRaceData, onCalculate }: CreateSt
         persist(LS_KEY_STINT_OVERRIDES, state.stintOverrides, prevState.stintOverrides);
         persist(LS_KEY_PENALTIES, state.penalties, prevState.penalties);
         persist(LS_KEY_DISQUALIFIED_TEAMS, state.disqualifiedTeams, prevState.disqualifiedTeams);
-        persist(LS_KEY_LIVE_MODE, state.liveMode, prevState.liveMode);
-        persist(LS_KEY_LIVE_LOG, state.liveLog, prevState.liveLog);
+        if (!initialRaceData) persist(LS_KEY_LIVE_MODE, state.liveMode, prevState.liveMode);
+        if (state.liveLog !== prevState.liveLog) {
+            persist(
+                LS_KEY_SCOPED_LIVE_LOG,
+                { raceId: initialRaceData?.id ?? null, events: state.liveLog },
+                prevState.liveLog
+            );
+        }
     });
 
     return store;

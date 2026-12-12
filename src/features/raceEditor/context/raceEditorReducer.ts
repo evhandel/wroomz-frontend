@@ -127,6 +127,7 @@ const LS_KEY_DISQUALIFIED_TEAMS = 'disqualifiedTeams';
 const LS_KEY_LIVE_MODE = 'liveMode';
 const LS_KEY_LIVE_LOG = 'liveLog';
 const LS_KEY_LIVE_LOG_RACE_ID = 'liveLogRaceId';
+const LS_KEY_SCOPED_LIVE_LOG = 'liveLogScoped';
 
 function readFromLocalStorage<T>(key: string, fallback: T): T {
     try {
@@ -264,15 +265,14 @@ function readPenaltiesFromLocalStorage(): Penalty[] {
 // per-change downloads are already on the judge's disk). Within one race it
 // survives reloads. `null` identifies the unsaved draft (no backend id yet).
 function readScopedLiveLog(currentRaceId: number | null): LiveChangeoverEvent[] {
+    const scoped = readFromLocalStorage<{
+        raceId: number | null;
+        events: LiveChangeoverEvent[];
+    } | null>(LS_KEY_SCOPED_LIVE_LOG, null);
+    if (scoped) return scoped.raceId === currentRaceId ? scoped.events : [];
     const storedRaceId = readFromLocalStorage<number | null>(LS_KEY_LIVE_LOG_RACE_ID, null);
     if (storedRaceId === currentRaceId) {
         return readFromLocalStorage<LiveChangeoverEvent[]>(LS_KEY_LIVE_LOG, []);
-    }
-    try {
-        window.localStorage.setItem(LS_KEY_LIVE_LOG_RACE_ID, JSON.stringify(currentRaceId));
-        window.localStorage.setItem(LS_KEY_LIVE_LOG, JSON.stringify([]));
-    } catch (error) {
-        console.error(error);
     }
     return [];
 }
@@ -282,9 +282,9 @@ export const getInitialState = (backendRace?: RaceResponse): RaceEditorState => 
     const liveMode = readFromLocalStorage<boolean>(LS_KEY_LIVE_MODE, false);
     const liveLog = readScopedLiveLog(currentRaceId);
 
-    if (backendRace?.rawData) {
+    if (backendRace) {
         return {
-            raceData: backendRace.rawData as RaceData,
+            raceData: (backendRace.rawData ?? {}) as RaceData,
             settingsData: backendRace.settings
                 ? raceSettingsToSettingsData(backendRace.settings)
                 : defaultSettingsData,
@@ -330,7 +330,7 @@ export {
     LS_KEY_PENALTIES,
     LS_KEY_DISQUALIFIED_TEAMS,
     LS_KEY_LIVE_MODE,
-    LS_KEY_LIVE_LOG,
+    LS_KEY_SCOPED_LIVE_LOG,
 };
 
 export const clearRaceEditorLocalStorage = () => {

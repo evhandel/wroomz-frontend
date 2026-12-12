@@ -10,6 +10,7 @@ import { RaceList } from './pages/RaceList';
 import { NewRace } from './pages/NewRace';
 import { EditRace } from './pages/EditRace';
 import { ViewRace } from './pages/ViewRace';
+import { Live } from './pages/Live';
 import { Login } from './pages/Login';
 import { AdminUsers } from './pages/admin/AdminUsers';
 import { AdminUserForm } from './pages/admin/AdminUserForm';
@@ -92,6 +93,7 @@ function App() {
                                 <Routes>
                                     {/* Public routes */}
                                     <Route path='/' element={<RaceList />} />
+                                    <Route path='/live' element={<Live />} />
                                     <Route path='/races/:id' element={<ViewRace />} />
                                     <Route path='/login' element={<Login />} />
 

@@ -98,11 +98,18 @@ Each component folder may contain the following files:
 - Gap Evolution chart (gaps between teams)
 - Penalties table with breakdown by type
 
+### Live stints
+
+Open a saved race as its owner or as a superadmin and turn on **Live mode** under **Stints by Pilots**. The public `/live` page shows the starting lineup and publishes new entries as you leave each cell. The pit-stop time is captured as soon as the cell has all required values during live entry. Later edits keep that time. The **Open live table** link opens the viewer without affecting the editor.
+
+The viewer shows pit-stop times in the browser’s local time zone. Its single table is replaced by the latest accepted source. Turning off Live mode hides it, and six hours without a change expires it. The editor keeps its own draft and pending updates through a reload of the same tab. **Download log** and **Clear** apply to the local log.
+
 ## Routes
 
 | Path | Page | Access |
 |------|------|--------|
 | `/` | Race list | Public |
+| `/live` | Live stints | Public |
 | `/races/:id` | Race view | Public |
 | `/login` | Login | Public |
 | `/register` | Registration | Public |
@@ -119,13 +126,17 @@ POST   /auth/register       # Register → { token, user }
 
 GET    /public/races         # List all races
 GET    /public/races/:id     # Race details
+GET    /public/live          # Current live stints snapshot
 
 POST   /races               # Create race (Bearer token)
 PUT    /races/:id            # Update race (Bearer token)
+PUT    /races/:id/live       # Publish or hide live stints (Bearer token)
 DELETE /races/:id            # Delete race (Bearer token)
 ```
 
 Authentication: JWT token in `Authorization: Bearer <token>` header, stored in localStorage.
+
+For local live updates, run the backend with its Live migration applied and set `CORS_ORIGIN` to the frontend origin. The viewer uses the origin of `REACT_APP_API_URL` for the Socket.IO namespace `/live` and the WebSocket endpoint `/socket.io`. A reverse proxy on that origin must pass WebSocket upgrades through to the API.
 
 ## Setup
 

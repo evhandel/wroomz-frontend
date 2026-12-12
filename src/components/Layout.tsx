@@ -1,5 +1,5 @@
 import { ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
     AppBar,
     Avatar,
@@ -24,6 +24,8 @@ interface LayoutProps {
 export function Layout({ children }: LayoutProps) {
     const { isAuthenticated, isSuperadmin, user, logout } = useAuth();
     const navigate = useNavigate();
+    const live = /^\/live\/?$/i.test(useLocation().pathname);
+    const minWidth = live ? 0 : MIN_CONTENT_WIDTH;
 
     const handleLogout = () => {
         logout();
@@ -111,7 +113,7 @@ export function Layout({ children }: LayoutProps) {
                     mt: 4,
                     mb: 4,
                     flex: 1,
-                    minWidth: MIN_CONTENT_WIDTH,
+                    minWidth,
                     px: 0,
                 }}
             >
@@ -123,7 +125,7 @@ export function Layout({ children }: LayoutProps) {
                     py: 3,
                     px: 2,
                     mt: 'auto',
-                    minWidth: MIN_CONTENT_WIDTH,
+                    minWidth,
                     backgroundColor: (theme) =>
                         theme.palette.mode === 'light'
                             ? theme.palette.grey[200]

@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom';
-import { useForm, Controller } from 'react-hook-form';
+import { useForm, useWatch, Controller } from 'react-hook-form';
 import {
     Box,
     TextField,
@@ -15,7 +15,7 @@ import {
     Select,
     MenuItem,
 } from '@mui/material';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Main from '../../features/raceEditor/components/Main/Main';
 import { EditorSnapshot } from '../../features/raceEditor/types';
 import type { RaceData } from '../../features/raceEditor/components/Main/Main.types';
@@ -24,6 +24,8 @@ import type { StintOverrides } from '../../features/raceEditor/types';
 import { CreateRaceDto } from '../../api';
 import { isMeaningfulPenalty } from '../../features/raceEditor/utils/isMeaningfulPenalty';
 import { RaceFormProps, RaceFormValues } from './RaceForm.types';
+import { useAuth } from '../../context/AuthContext';
+import { readLiveDraft } from '../../features/live/recovery';
 
 function buildSnapshotFromBackend(
     race: NonNullable<RaceFormProps['initialRaceData']>
@@ -69,23 +71,34 @@ export function RaceForm({
     isSuperadmin,
 }: RaceFormProps) {
     const navigate = useNavigate();
+    const { user } = useAuth();
+    const raceId = initialRaceData?.id;
+    const ownerId = initialRaceData?.ownerId;
+    const userId = user?.id;
+    const liveSource = useMemo(
+        () => raceId && userId && (isSuperadmin || ownerId === userId) ? { raceId, userId } : undefined,
+        [raceId, userId, ownerId, isSuperadmin]
+    );
+    const [liveDraft] = useState(() => liveSource ? readLiveDraft(liveSource) : null);
     const [editorSnapshot, setEditorSnapshot] = useState<EditorSnapshot | null>(() =>
         initialRaceData ? buildSnapshotFromBackend(initialRaceData) : null
     );
 
     const { control, handleSubmit, reset } = useForm<RaceFormValues>({
         defaultValues: {
-            name: '',
             organizer: currentUserOrganizer ?? 'wroomz',
             isPublished: false,
+            ...defaultValues,
+            name: liveDraft?.raceName ?? defaultValues?.name ?? '',
         },
     });
+    const raceName = useWatch({ control, name: 'name' });
 
     useEffect(() => {
-        if (defaultValues) {
+        if (!raceId && defaultValues) {
             reset(defaultValues);
         }
-    }, [defaultValues, reset]);
+    }, [defaultValues, raceId, reset]);
 
     const handleFormSubmit = (data: RaceFormValues) => {
         const filteredPenalties = editorSnapshot
@@ -197,7 +210,8 @@ export function RaceForm({
                 </form>
             </Paper>
 
-            <Main initialRaceData={initialRaceData} onCalculate={setEditorSnapshot} />
+            <Main initialRaceData={initialRaceData} onCalculate={setEditorSnapshot}
+                liveSource={liveSource} liveDraft={liveDraft} raceName={raceName} />
 
             {editorSnapshot && (
                 <Alert severity='success' sx={{ mt: 2 }}>

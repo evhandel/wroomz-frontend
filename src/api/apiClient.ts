@@ -1,9 +1,20 @@
-import axios, { InternalAxiosRequestConfig } from 'axios';
+import axios, { type AxiosRequestConfig, type InternalAxiosRequestConfig } from 'axios';
 import { getReauthFn } from '../context/ReauthContext';
 
-// Extend config to carry a retry flag
+export interface AuthenticatedRequestConfig extends AxiosRequestConfig {
+    expectedUserId: number;
+}
+
 interface RetryableConfig extends InternalAxiosRequestConfig {
     _isRetry?: boolean;
+    expectedUserId?: number;
+}
+
+export class AuthUserChangedError extends Error {
+    constructor() {
+        super('The signed-in user changed.');
+        Object.setPrototypeOf(this, AuthUserChangedError.prototype);
+    }
 }
 
 // Create axios instance with base URL
@@ -17,8 +28,22 @@ const apiClient = axios.create({
 
 // Attach auth token to every request
 apiClient.interceptors.request.use(
-    (config) => {
-        const token = localStorage.getItem('authToken');
+    (config: RetryableConfig) => {
+        let token: string | null;
+        if (config.expectedUserId !== undefined) {
+            let user;
+            try {
+                user = JSON.parse(localStorage.getItem('authUser') ?? 'null');
+            } catch {
+                throw new AuthUserChangedError();
+            }
+            if (!user || user.id !== config.expectedUserId || typeof user.token !== 'string') {
+                throw new AuthUserChangedError();
+            }
+            token = user.token;
+        } else {
+            token = localStorage.getItem('authToken');
+        }
         if (token) {
             config.headers.Authorization = `Bearer ${token}`;
         }

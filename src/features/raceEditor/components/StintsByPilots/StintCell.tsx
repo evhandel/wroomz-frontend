@@ -83,9 +83,7 @@ const StintCell = memo<StintCellProps>(
                     {pilot ? (
                         <>
                             <span>{pilot}</span>
-                            {kartHasFixedNumber && (
-                                <KartTag>{kart ? `#${kart}` : '#?'}</KartTag>
-                            )}
+                            {kartHasFixedNumber && <KartTag>{kart ? `#${kart}` : '#?'}</KartTag>}
                         </>
                     ) : (
                         <span>{isRequired ? '—' : '+'}</span>
@@ -111,6 +109,9 @@ const StintCell = memo<StintCellProps>(
         const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
             if (e.key === 'Escape') {
                 onClose();
+            } else if (e.key === 'Enter' && e.target instanceof HTMLInputElement) {
+                e.preventDefault();
+                onClose();
             }
         };
 
@@ -123,6 +124,7 @@ const StintCell = memo<StintCellProps>(
                     onClose={() => setPilotOpen(false)}
                     variant='outlined'
                     value={pilot}
+                    SelectDisplayProps={{ 'aria-label': 'Pilot' }}
                     error={missingPilot}
                     onChange={(e) =>
                         updateStintCell(team, stintIndex, { pilot: e.target.value as string })
@@ -145,6 +147,7 @@ const StintCell = memo<StintCellProps>(
                             <TextField
                                 variant='outlined'
                                 placeholder='No'
+                                inputProps={{ 'aria-label': 'Kart number' }}
                                 size='small'
                                 sx={{
                                     width: 50,
