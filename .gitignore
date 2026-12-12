@@ -29,3 +29,6 @@ yarn-debug.log*
 yarn-error.log*
 
 .claude/
+# local-only QA notes and manual check screenshots
+LOCAL_TEST_ACCOUNT.md
+/artifacts
